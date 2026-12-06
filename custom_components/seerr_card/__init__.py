@@ -190,7 +190,7 @@ async def websocket_search(
     {
         vol.Required("type"): "seerr_card/request_options",
         vol.Required("media_type"): vol.In(["movie", "tv"]),
-        vol.Required("media_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Optional("media_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Optional("is_4k", default=False): cv.boolean,
     }
 )
@@ -200,7 +200,7 @@ async def websocket_request_options(hass, connection, msg) -> None:
     """Load choices for one request."""
     try:
         options = await _client(hass).request_options(
-            msg["media_type"], msg["media_id"], msg["is_4k"]
+            msg["media_type"], msg.get("media_id"), msg["is_4k"]
         )
         connection.send_result(msg["id"], options)
     except SeerrApiError as err:

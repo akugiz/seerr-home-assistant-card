@@ -145,10 +145,10 @@ class SeerrClient:
             raise SeerrApiError("Seerr returned an invalid discovery response")
         return data["results"]
 
-    async def request_options(self, media_type: str, media_id: int, is_4k: bool) -> dict:
+    async def request_options(self, media_type: str, media_id: int | None, is_4k: bool) -> dict:
         """List requestable regular seasons and choices on the default service."""
         options = {"seasons": [], "profiles": [], "folders": [], "server_id": None}
-        if media_type == "tv":
+        if media_type == "tv" and media_id is not None:
             show = await self.request("GET", f"/tv/{media_id}")
             info = show.get("mediaInfo") or {}
             status_key = "status4k" if is_4k else "status"
