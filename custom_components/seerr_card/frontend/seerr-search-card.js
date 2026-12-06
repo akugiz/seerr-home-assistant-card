@@ -1,4 +1,4 @@
-/* Seerr Search Card v0.6.0 */
+/* Seerr Search Card v0.7.0 */
 class SeerrSearchCard extends HTMLElement {
   constructor() {
     super();
@@ -458,12 +458,49 @@ class SeerrSearchCard extends HTMLElement {
     });
   }
 
+  _tmdbPercent(item) {
+    const score = Number(item.vote_average);
+    return score > 0 && score <= 10 ? Math.round(score * 10) + "%" : "";
+  }
+
+  _ratingsHtml(item) {
+    const tmdb = this._tmdbPercent(item);
+    const badges = tmdb ? [`<span>TMDB ${tmdb}</span>`] : [];
+    for (const [field, label] of [["criticsScore", "🍅 Critics"], ["audienceScore", "🍿 Audience"]]) {
+      const score = item.rtScores?.[field];
+      if (Number.isFinite(score)) badges.push(`<span title="Rotten Tomatoes">${label} ${score}%</span>`);
+    }
+    if (item.ratingsLoading) badges.push("Loading ratings…");
+    else if (!item.rtScores) badges.push(`<button type="button" class="load-ratings">${item.ratingsFailed ? "Retry ratings" : "See ratings"}</button>`);
+    return badges.join("");
+  }
+
+  async _loadRatings(item) {
+    if (item.ratingsLoading || item.rtScores) return;
+    item.ratingsLoading = true;
+    const update = () => {
+      const index = this._results.indexOf(item);
+      const box = this.shadowRoot.querySelector(`.ratings[data-index="${index}"]`);
+      if (box) box.innerHTML = this._ratingsHtml(item);
+    };
+    update();
+    try {
+      item.rtScores = await this._callWS({
+        type: "seerr_card/ratings", media_type: item.media_type, media_id: item.id,
+      });
+    } catch {
+      item.ratingsFailed = true;
+    } finally {
+      item.ratingsLoading = false;
+      update();
+    }
+  }
+
   _resultHtml(item, index) {
     const status = this._status(item);
     const poster = this._poster(item);
     const year = this._year(item);
     const type = item.media_type === "tv" ? "TV" : "Movie";
-    const rating = Number(item.vote_average || 0);
     const canRequest = this._canRequest(item);
     const pending = this._pending.has(item.media_type + ":" + item.id);
 
@@ -480,11 +517,11 @@ class SeerrSearchCard extends HTMLElement {
               <div class="title">${this._escape(item.title)}</div>
               <div class="meta">
                 ${this._escape(type)}${year ? ` · ${this._escape(year)}` : ""}
-                ${this._config.show_rating && rating > 0 ? ` · ★ ${rating.toFixed(1)}` : ""}
               </div>
             </div>
             <span class="status ${status.kind}">${this._escape(status.text)}</span>
           </div>
+          ${this._config.show_rating ? `<div class="ratings" data-index="${index}" aria-live="polite">${this._ratingsHtml(item)}</div>` : ""}
           ${this._config.show_overview && item.overview
             ? `<details class="synopsis"><summary>Overview</summary><p>${this._escape(item.overview)}</p></details>`
             : ""}
@@ -527,8 +564,10 @@ class SeerrSearchCard extends HTMLElement {
     } else {
       row.innerHTML = feed.items.map((item, index) => {
         const poster = this._poster(item);
+        const score = this._config.show_rating && this._tmdbPercent(item);
         return `<button class="pick" type="button" data-index="${index}" title="${this._escape(item.title)}">
-          <span class="cover">${poster ? `<img loading="lazy" src="${this._escape(poster)}" alt="">` : "🎬"}</span>
+          <span class="cover">${poster ? `<img loading="lazy" src="${this._escape(poster)}" alt="">` : "🎬"}
+            ${score ? `<span class="poster-score" aria-label="TMDB ${score}">★ ${score}</span>` : ""}</span>
           <span class="caption">${this._escape(item.title)}</span></button>`;
       }).join("");
       row.querySelectorAll(".pick").forEach(button => {
@@ -573,7 +612,13 @@ class SeerrSearchCard extends HTMLElement {
         .shelf { display:flex; gap:9px; overflow-x:auto; padding:2px 2px 6px; align-items:start; }
         .shelf .pick { flex:0 0 84px; background:transparent; color:var(--primary-text-color);
           padding:0; text-align:start; font-size:12px; }
-        .cover { display:grid; place-items:center; aspect-ratio:2/3; overflow:hidden;
+        .ratings { display:flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:12px; }
+        .ratings:not(:empty) { margin-top:7px; }
+        .ratings span, .load-ratings { background:var(--secondary-background-color);
+          color:var(--primary-text-color); font-size:12px; padding:4px 7px; border-radius:7px; }
+        .poster-score { position:absolute; top:4px; right:4px; border-radius:5px;
+          padding:2px 4px; color:white; background:rgba(0,0,0,.84); font-size:11px; }
+        .cover { position:relative; display:grid; place-items:center; aspect-ratio:2/3; overflow:hidden;
           border-radius:8px; background:var(--secondary-background-color); }
         .cover img { width:100%; height:100%; object-fit:cover; }
         .caption { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
@@ -737,6 +782,13 @@ class SeerrSearchCard extends HTMLElement {
       setTimeout(() => this._closeSuggestions(false), 140);
     });
 
+    this.shadowRoot.querySelectorAll(".ratings").forEach(box => {
+      const item = this._results[Number(box.dataset.index)];
+      box.onclick = event => {
+        if (event.target.closest(".load-ratings")) this._loadRatings(item);
+      };
+      if (this._results.length === 1 && !item.ratingsFailed) this._loadRatings(item);
+    });
     this._renderSuggestions();
     this._renderPopular("movie");
     this._renderPopular("tv");
