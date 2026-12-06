@@ -22,6 +22,7 @@ from .api import SeerrApiError, SeerrClient
 from .const import (
     CARD_RESOURCE_URL,
     CARD_URL_PATH,
+    CONF_ALLOWED_REQUESTERS,
     CONF_SEERR_USER_ID,
     CONF_VERIFY_SSL,
     DOMAIN,
@@ -65,6 +66,16 @@ def _client(hass: HomeAssistant) -> SeerrClient:
     if not entries:
         raise SeerrApiError("Seerr Search Card is not configured")
     return next(iter(entries.values()))["client"]
+
+
+def _allow_request(hass, connection, message_id: int) -> bool:
+    """Authorize the signed-in HA user for this integration's Seerr client."""
+    entry = next(iter(hass.data[DOMAIN]["entries"].values()), {})
+    user = connection.user
+    if user.is_active and (user.is_admin or user.id in entry.get(CONF_ALLOWED_REQUESTERS, ())):
+        return True
+    connection.send_error(message_id, "unauthorized", "Ask a Home Assistant admin to add you to Allowed requesters.")
+    return False
 
 
 async def _async_register_card_resource(hass: HomeAssistant) -> None:
@@ -194,10 +205,11 @@ async def websocket_search(
         vol.Optional("is_4k", default=False): cv.boolean,
     }
 )
-@websocket_api.require_admin
 @websocket_api.async_response
 async def websocket_request_options(hass, connection, msg) -> None:
     """Load choices for one request."""
+    if not _allow_request(hass, connection, msg["id"]):
+        return
     try:
         options = await _client(hass).request_options(
             msg["media_type"], msg.get("media_id"), msg["is_4k"]
@@ -221,14 +233,15 @@ async def websocket_request_options(hass, connection, msg) -> None:
         vol.Optional("is_4k", default=False): cv.boolean,
     }
 )
-@websocket_api.require_admin
 @websocket_api.async_response
 async def websocket_request(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Create a Seerr request. Home Assistant admin access is required."""
+    """Create a Seerr request for an authorized HA user."""
+    if not _allow_request(hass, connection, msg["id"]):
+        return
     try:
         data = await _client(hass).create_request(
             msg["media_type"],
@@ -286,6 +299,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data[DOMAIN]["entries"][entry.entry_id] = {
         "client": client,
+        CONF_ALLOWED_REQUESTERS: frozenset(entry.data.get(CONF_ALLOWED_REQUESTERS, [])),
         "user": user.get("username")
         or user.get("plexUsername")
         or user.get("email"),

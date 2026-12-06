@@ -11,10 +11,11 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import SeerrApiError, SeerrClient, SeerrUserError
-from .const import CONF_SEERR_USER_ID, CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL, DOMAIN
+from .const import CONF_ALLOWED_REQUESTERS, CONF_SEERR_USER_ID, CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -116,9 +117,19 @@ class SeerrCardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Change the account while preserving the connection settings."""
         entry = self._get_reconfigure_entry()
+        users = await self.hass.auth.async_get_users()
+        choices = [
+            {"value": user.id, "label": user.name or user.id}
+            for user in users if user.is_active and not user.system_generated and not user.is_admin
+        ]
+        choices.sort(key=lambda item: item["label"].casefold())
+        eligible = {item["value"] for item in choices}
         errors = {}
         if user_input is not None:
             data = dict(entry.data)
+            data[CONF_ALLOWED_REQUESTERS] = [
+                uid for uid in user_input.get(CONF_ALLOWED_REQUESTERS, []) if uid in eligible
+            ]
             try:
                 _set_user(data, user_input.get(CONF_SEERR_USER_ID, ""))
                 info = await _validate_input(self.hass, data)
@@ -132,6 +143,11 @@ class SeerrCardConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 return self.async_update_reload_and_abort(entry, data=data, title=info["title"])
         defaults = entry.data if user_input is None else user_input
+        fields = _user_field(defaults)
+        selected = [uid for uid in defaults.get(CONF_ALLOWED_REQUESTERS, []) if uid in eligible]
+        fields[vol.Optional(CONF_ALLOWED_REQUESTERS, default=selected)] = selector.SelectSelector(
+            selector.SelectSelectorConfig(options=choices, multiple=True, mode=selector.SelectSelectorMode.DROPDOWN)
+        )
         return self.async_show_form(
-            step_id="reconfigure", data_schema=vol.Schema(_user_field(defaults)), errors=errors
+            step_id="reconfigure", data_schema=vol.Schema(fields), errors=errors
         )
