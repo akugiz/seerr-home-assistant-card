@@ -22,6 +22,7 @@ from .api import SeerrApiError, SeerrClient
 from .const import (
     CARD_RESOURCE_URL,
     CARD_URL_PATH,
+    CONF_SEERR_USER_ID,
     CONF_VERIFY_SSL,
     DOMAIN,
 )
@@ -231,6 +232,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.data[CONF_URL],
         entry.data[CONF_API_KEY],
         entry.data[CONF_VERIFY_SSL],
+        entry.data.get(CONF_SEERR_USER_ID),
     )
 
     try:

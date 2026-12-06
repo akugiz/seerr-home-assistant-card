@@ -4,6 +4,7 @@ DOMAIN = "seerr_card"
 
 CONF_URL = "url"
 CONF_API_KEY = "api_key"
+CONF_SEERR_USER_ID = "seerr_user_id"
 CONF_VERIFY_SSL = "verify_ssl"
 
 DEFAULT_VERIFY_SSL = True

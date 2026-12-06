@@ -37,6 +37,12 @@ No files, `configuration.yaml`, `secrets.yaml`, or dashboard resources need to b
 
 After setup, add **Seerr Search Card** from the normal Home Assistant dashboard card picker.
 
+## Use a dedicated Seerr account
+
+Open **Users** in Seerr, select the account, and copy its numeric ID from the profile URL. For example, `/users/7` means the ID is `7`.
+In Home Assistant, open **Settings → Devices & services → Seerr Search Card**, open the integration entry’s **⋮ → Reconfigure**, enter the ID, and submit. New installations can enter the ID during setup.
+The integration uses the server API key with that account’s Seerr permissions for searches and requests. Clear the ID to use the API key’s default account again.
+
 ## Card configuration
 
 The visual editor covers the normal options. Manual YAML is also supported:
