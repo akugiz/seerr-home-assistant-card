@@ -47,6 +47,12 @@ Open **Users** in Seerr, select the account, and copy its numeric ID from the pr
 In Home Assistant, open **Settings → Devices & services → Seerr Search Card**, open the integration entry’s **⋮ → Reconfigure**, enter the ID, and submit. New installations can enter the ID during setup.
 The integration uses the server API key with that account’s Seerr permissions for searches and requests. Clear the ID to use the API key’s default account again.
 
+## Radarr & Sonarr Activity card
+
+Connect **Radarr** and/or **Sonarr** under **Settings → Devices & services → Add integration** using each application’s URL and API key. Then select **Edit dashboard → Add card → Radarr & Sonarr Activity**. The card uses these Home Assistant connections on the server. It is available to administrators and the Seerr integration’s **Allowed requesters**.
+
+The separate card refreshes every 30 seconds. Each server shows up to 15 queue items and its 15 latest history events. Queue items include progress, ETA, and reported import warnings. History includes grabs, successful imports and failures. Toggle either application, the queue, or history in the editor. Manual card type: `custom:seerr-media-activity-card`.
+
 ## Card configuration
 
 Under **Movie defaults (Radarr)** and **TV defaults (Sonarr)**, select a quality profile and root folder for this card. Each request opens with those selections and lets you change them before sending. A blank selection or an unavailable profile or folder falls back to **Seerr default**. Manual YAML keys are `movie_quality_profile`, `movie_root_folder`, `tv_quality_profile`, and `tv_root_folder`. Use the profile name and exact folder path.
@@ -78,7 +84,7 @@ Keep this key private because it may have administrator-level access to Seerr.
 
 - Select **Choose seasons** on a TV result or **Request movie** on a movie result. Review your choices and press **Send request**.
 - `is_4k: true` requires a correctly configured default 4K Radarr/Sonarr service in Seerr.
-- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.8.0` as a JavaScript module themselves.
+- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.10.0` as a JavaScript module themselves.
 
 ## Updating
 

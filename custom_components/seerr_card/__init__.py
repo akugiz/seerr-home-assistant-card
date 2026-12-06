@@ -18,6 +18,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .activity import read_activity
 from .api import SeerrApiError, SeerrClient
 from .const import (
     CARD_RESOURCE_URL,
@@ -106,6 +107,20 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
     await resources.async_create_item(
         {"res_type": "module", "url": CARD_RESOURCE_URL}
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "seerr_card/activity",
+        vol.Required("apps"): vol.All([vol.In(["radarr", "sonarr"])], vol.Length(min=1, max=2)),
+        vol.Required("sections"): vol.All([vol.In(["queue", "history"])], vol.Length(min=1, max=2)),
+    }
+)
+@websocket_api.async_response
+async def websocket_activity(hass, connection, msg) -> None:
+    """Read media activity for administrators and allowed household members."""
+    if _allow_request(hass, connection, msg["id"]):
+        connection.send_result(msg["id"], await read_activity(hass, msg["apps"], msg["sections"]))
 
 
 @websocket_api.websocket_command(
@@ -273,6 +288,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         [StaticPathConfig("/seerr_card", str(frontend_path), True)]
     )
 
+    websocket_api.async_register_command(hass, websocket_activity)
     websocket_api.async_register_command(hass, websocket_ratings)
     websocket_api.async_register_command(hass, websocket_popular)
     websocket_api.async_register_command(hass, websocket_search)

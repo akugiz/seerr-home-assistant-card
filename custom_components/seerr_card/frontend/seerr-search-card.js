@@ -1,4 +1,5 @@
-/* Seerr Search Card v0.8.0 */
+import "./media-activity-card.js?v=0.10.0";
+/* Seerr Search Card v0.10.0 */
 class SeerrSearchCard extends HTMLElement {
   constructor() {
     super();
