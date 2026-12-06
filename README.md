@@ -20,7 +20,7 @@ Search for movies and TV shows in Seerr directly from a Home Assistant dashboard
 - Optional 4K requests.
 - Visual dashboard card editor.
 - Seerr API key is stored in the Home Assistant integration config, not in the card or browser.
-- Home Assistant administrator permission is required to create a request.
+- Home Assistant administrators and selected household users can create requests.
 - The dashboard JavaScript resource is registered automatically in normal Lovelace storage mode.
 
 ## HACS installation
@@ -100,4 +100,4 @@ Restart Home Assistant and perform a hard refresh. The integration automatically
 
 ### Request is rejected
 
-The current Home Assistant user must be an administrator, and the Seerr API key must have permission to create requests.
+As a Home Assistant administrator, open **Settings → Devices & services → Seerr Search Card → ⋮ → Reconfigure → Allowed requesters**. Select household members by their Home Assistant account names and submit. Remove a name to revoke access. An empty list allows only administrators. Requests use the integration’s configured Seerr account and its permissions.

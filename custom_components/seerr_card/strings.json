@@ -16,12 +16,14 @@
         }
       },
       "reconfigure": {
-        "title": "Seerr request account",
+        "title": "Seerr request settings",
         "data": {
-          "seerr_user_id": "Seerr user ID (optional)"
+          "seerr_user_id": "Seerr user ID (optional)",
+          "allowed_requesters": "Allowed requesters"
         },
         "data_description": {
-          "seerr_user_id": "Open the user in Seerr → Users and copy the number from /users/7 (for example, 7). Leave blank to use the API key’s default account."
+          "seerr_user_id": "Open the user in Seerr → Users and copy the number from /users/7 (for example, 7). Leave blank to use the API key’s default account.",
+          "allowed_requesters": "Select the Home Assistant users who can request movies and TV shows. Administrators already have access."
         }
       }
     },
