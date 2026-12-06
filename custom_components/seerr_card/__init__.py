@@ -99,6 +99,31 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "seerr_card/popular",
+        vol.Required("media_type"): vol.In(["movie", "tv"]),
+    }
+)
+@websocket_api.async_response
+async def websocket_popular(hass, connection, msg) -> None:
+    """Return popular titles using the configured Seerr account."""
+    media_type = msg["media_type"]
+    try:
+        rows = await _client(hass).popular(media_type)
+        results = []
+        for row in rows:
+            if isinstance(row, dict) and row.get("id"):
+                item = _safe_media_result({**row, "mediaType": media_type})
+                if item:
+                    results.append(item)
+                if len(results) == 12:
+                    break
+        connection.send_result(msg["id"], {"results": results})
+    except SeerrApiError as err:
+        connection.send_error(msg["id"], "seerr_discovery_failed", str(err))
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "seerr_card/search",
         vol.Required("query"): cv.string,
         vol.Optional("page", default=1): vol.All(vol.Coerce(int), vol.Range(min=1)),
@@ -218,6 +243,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         [StaticPathConfig("/seerr_card", str(frontend_path), True)]
     )
 
+    websocket_api.async_register_command(hass, websocket_popular)
     websocket_api.async_register_command(hass, websocket_search)
     websocket_api.async_register_command(hass, websocket_request_options)
     websocket_api.async_register_command(hass, websocket_request)

@@ -116,6 +116,16 @@ class SeerrClient:
             raise SeerrApiError("Seerr returned an invalid search response")
         return data
 
+    async def popular(self, media_type: str) -> list:
+        """Fetch the first page in Seerr Discover's popularity order."""
+        section = {"movie": "movies", "tv": "tv"}[media_type]
+        data = await self.request(
+            "GET", f"/discover/{section}", params={"page": 1, "sortBy": "popularity.desc"}
+        )
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            raise SeerrApiError("Seerr returned an invalid discovery response")
+        return data["results"]
+
     async def request_options(self, media_type: str, media_id: int, is_4k: bool) -> dict:
         """List requestable regular seasons and choices on the default service."""
         options = {"seasons": [], "profiles": [], "folders": [], "server_id": None}
