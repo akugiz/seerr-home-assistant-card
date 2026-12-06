@@ -7,6 +7,8 @@ Search for movies and TV shows in Seerr directly from a Home Assistant dashboard
 
 ## Features
 
+- Popular posters show the TMDB percentage. Open a title for Rotten Tomatoes critic and audience scores when available, or choose **See ratings** in a multi-result search. The **Show rating** setting controls both views.
+
 - Browse two scrollable rows of up to 12 popular movies and 12 popular TV shows from Seerr. Select a poster for details and request options. Hide the rows in the visual editor or set `show_popular: false`.
 
 - Filter search results by Movies or TV shows. Counts reflect the current result set.
@@ -74,7 +76,7 @@ Keep this key private because it may have administrator-level access to Seerr.
 
 - Select **Choose seasons** on a TV result or **Request movie** on a movie result. Review your choices and press **Send request**.
 - `is_4k: true` requires a correctly configured default 4K Radarr/Sonarr service in Seerr.
-- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.6.0` as a JavaScript module themselves.
+- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.7.0` as a JavaScript module themselves.
 
 ## Updating
 

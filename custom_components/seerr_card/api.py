@@ -12,6 +12,10 @@ from aiohttp import ClientError, ClientResponse, ClientSession
 class SeerrApiError(Exception):
     """Raised when Seerr returns an error or cannot be reached."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
 
 class SeerrUserError(SeerrApiError):
     """The configured user could not be verified."""
@@ -62,7 +66,7 @@ class SeerrClient:
                 )
             else:
                 message = str(data).strip() or response.reason
-            raise SeerrApiError(f"Seerr returned HTTP {response.status}: {message}")
+            raise SeerrApiError(f"Seerr returned HTTP {response.status}: {message}", response.status)
 
         return data
 
@@ -115,6 +119,21 @@ class SeerrClient:
         if not isinstance(data, dict):
             raise SeerrApiError("Seerr returned an invalid search response")
         return data
+
+    async def ratings(self, media_type: str, media_id: int) -> dict:
+        """Return the two Rotten Tomatoes percentages supplied by Seerr."""
+        try:
+            data = await self.request("GET", f"/{media_type}/{media_id}/ratings")
+        except SeerrApiError as err:
+            if err.status == 404:
+                return {}
+            raise
+        if not isinstance(data, dict):
+            raise SeerrApiError("Seerr returned an invalid ratings response")
+        return {
+            key: data[key] for key in ("criticsScore", "audienceScore")
+            if type(data.get(key)) in (int, float) and 0 <= data[key] <= 100
+        }
 
     async def popular(self, media_type: str) -> list:
         """Fetch the first page in Seerr Discover's popularity order."""

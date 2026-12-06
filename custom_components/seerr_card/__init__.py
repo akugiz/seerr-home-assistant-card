@@ -99,6 +99,23 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "seerr_card/ratings",
+        vol.Required("media_type"): vol.In(["movie", "tv"]),
+        vol.Required("media_id"): vol.All(int, vol.Range(min=1)),
+    }
+)
+@websocket_api.async_response
+async def websocket_ratings(hass, connection, msg) -> None:
+    """Load ratings for one title through the configured Seerr account."""
+    try:
+        scores = await _client(hass).ratings(msg["media_type"], msg["media_id"])
+        connection.send_result(msg["id"], scores)
+    except SeerrApiError as err:
+        connection.send_error(msg["id"], "seerr_ratings_failed", str(err))
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "seerr_card/popular",
         vol.Required("media_type"): vol.In(["movie", "tv"]),
     }
@@ -243,6 +260,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         [StaticPathConfig("/seerr_card", str(frontend_path), True)]
     )
 
+    websocket_api.async_register_command(hass, websocket_ratings)
     websocket_api.async_register_command(hass, websocket_popular)
     websocket_api.async_register_command(hass, websocket_search)
     websocket_api.async_register_command(hass, websocket_request_options)

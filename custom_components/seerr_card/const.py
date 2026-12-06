@@ -9,6 +9,6 @@ CONF_VERIFY_SSL = "verify_ssl"
 
 DEFAULT_VERIFY_SSL = True
 
-CARD_VERSION = "0.6.0"
+CARD_VERSION = "0.7.0"
 CARD_URL_PATH = "/seerr_card/seerr-search-card.js"
 CARD_RESOURCE_URL = f"{CARD_URL_PATH}?v={CARD_VERSION}"
