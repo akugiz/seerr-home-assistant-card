@@ -1,4 +1,4 @@
-/* Seerr Search Card v0.2.2 */
+/* Seerr Search Card v0.3.0 */
 class SeerrSearchCard extends HTMLElement {
   constructor() {
     super();
@@ -10,6 +10,9 @@ class SeerrSearchCard extends HTMLElement {
     this._error = "";
     this._query = "";
     this._initialized = false;
+    this._filter = "all";
+    this._searchRequest = 0;
+    this._pending = new Set();
     this._suggestions = [];
     this._suggestionsLoading = false;
     this._suggestionsOpen = false;
@@ -179,6 +182,8 @@ class SeerrSearchCard extends HTMLElement {
     clearTimeout(this._suggestionTimer);
     this._suggestionRequest += 1;
     this._query = item.title || "";
+    this._searchRequest += 1;
+    this._filter = "all";
     this._results = [item];
     this._error = "";
     this._loading = false;
@@ -206,6 +211,8 @@ class SeerrSearchCard extends HTMLElement {
       return;
     }
 
+    const searchRequest = ++this._searchRequest;
+    this._filter = "all";
     this._loading = true;
     this._error = "";
     this._results = [];
@@ -218,20 +225,24 @@ class SeerrSearchCard extends HTMLElement {
         page: 1,
         limit: Number(this._config.max_results) || 12,
       });
+      if (searchRequest !== this._searchRequest) return;
       this._results = Array.isArray(data?.results) ? data.results : [];
       if (!this._results.length) this._error = "No movies or TV shows found.";
     } catch (error) {
+      if (searchRequest !== this._searchRequest) return;
       this._error = this._errorMessage(error, "Search failed");
     } finally {
+      if (searchRequest !== this._searchRequest) return;
       this._loading = false;
       this._render();
     }
   }
 
   async _request(item, button) {
-    if (!this._canRequest(item)) return;
+    const key = item.media_type + ":" + item.id;
+    if (!this._canRequest(item) || this._pending.has(key)) return;
+    this._pending.add(key);
 
-    const originalText = button.textContent;
     button.disabled = true;
     button.textContent = "Requesting…";
     this._error = "";
@@ -244,14 +255,17 @@ class SeerrSearchCard extends HTMLElement {
         seasons: "all",
         is_4k: Boolean(this._config.is_4k),
       });
-      item.media_status = 2;
-      item.request_status = 2;
-      this._render();
+      for (const result of this._results) {
+        if (result.id === item.id && result.media_type === item.media_type) {
+          result.media_status = 2;
+          result.request_status = 2;
+        }
+      }
     } catch (error) {
       this._error = this._errorMessage(error, "Request failed");
-      button.disabled = false;
-      button.textContent = originalText;
-      this._showErrorOnly();
+    } finally {
+      this._pending.delete(key);
+      this._render();
     }
   }
 
@@ -373,6 +387,7 @@ class SeerrSearchCard extends HTMLElement {
     const type = item.media_type === "tv" ? "TV" : "Movie";
     const rating = Number(item.vote_average || 0);
     const canRequest = this._canRequest(item);
+    const pending = this._pending.has(item.media_type + ":" + item.id);
 
     return `
       <article class="result">
@@ -392,23 +407,27 @@ class SeerrSearchCard extends HTMLElement {
             </div>
             <span class="status ${status.kind}">${this._escape(status.text)}</span>
           </div>
-          ${this._config.show_overview
-            ? `<div class="overview">${this._escape(item.overview || "No description available.")}</div>`
+          ${this._config.show_overview && item.overview
+            ? `<details class="synopsis"><summary>Overview</summary><p>${this._escape(item.overview)}</p></details>`
             : ""}
-          <div class="actions">
-            <button class="request" data-index="${index}" ${canRequest ? "" : "disabled"}>
-              ${canRequest ? (item.media_type === "tv" ? "Request all seasons" : "Request movie") : status.text}
+          ${canRequest ? `<div class="actions">
+            <button class="request" data-index="${index}" ${pending ? "disabled" : ""}>
+              ${pending ? "Requesting…" : item.media_type === "tv" ? "Request all seasons" : "Request movie"}
             </button>
-          </div>
+          </div>` : ""}
         </div>
       </article>`;
   }
 
-  _showErrorOnly() {
-    const errorBox = this.shadowRoot?.querySelector("#errorBox");
-    if (!errorBox) return;
-    errorBox.textContent = this._error;
-    errorBox.hidden = !this._error;
+  _filtersHtml() {
+    if (!this._results.length) return "";
+    const filters = [["all", "All"], ["movie", "Movies"], ["tv", "TV shows"]];
+    const buttons = filters.map(([type, label]) => {
+      const count = this._results.filter(item => type === "all" || item.media_type === type).length;
+      return `<button type="button" class="filter" data-filter="${type}"
+        aria-pressed="${this._filter === type}" ${count ? "" : "disabled"}>${label} · ${count}</button>`;
+    });
+    return `<div class="filters" role="group" aria-label="Filter search results">${buttons.join("")}</div>`;
   }
 
   _render() {
@@ -417,11 +436,12 @@ class SeerrSearchCard extends HTMLElement {
     const title = this._escape(this._config.title || "Search movies & TV");
     const content = this._loading
       ? `<div class="loading"><span class="spinner"></span>Searching Seerr…</div>`
-      : this._results.map((item, index) => this._resultHtml(item, index)).join("");
+      : this._results.map((item, index) =>
+          this._filter === "all" || item.media_type === this._filter ? this._resultHtml(item, index) : "").join("");
 
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display:block; }
+        :host { display:block; container-type:inline-size; }
         ha-card { overflow:hidden; }
         .header { padding:18px 18px 10px; font-size:20px; font-weight:600; }
         .search-row { display:flex; align-items:flex-start; gap:8px; padding:0 18px 16px; }
@@ -476,29 +496,34 @@ class SeerrSearchCard extends HTMLElement {
         .results { border-top:1px solid var(--divider-color); }
         .result { display:flex; gap:14px; padding:15px 18px; border-bottom:1px solid var(--divider-color); }
         .result:last-child { border-bottom:0; }
-        .poster { flex:0 0 auto; aspect-ratio:2/3; border-radius:9px; overflow:hidden; background:var(--secondary-background-color); }
+        .poster { align-self:flex-start; max-width:32%; flex:0 0 auto; aspect-ratio:2/3; border-radius:9px; overflow:hidden; background:var(--secondary-background-color); }
         .poster img { width:100%; height:100%; display:block; object-fit:cover; }
         .no-poster { height:100%; display:grid; place-items:center; font-size:30px; }
         .details { min-width:0; flex:1; display:flex; flex-direction:column; }
         .topline { display:flex; gap:10px; justify-content:space-between; align-items:flex-start; }
-        .title { font-size:16px; line-height:1.25; font-weight:650; color:var(--primary-text-color); }
+        .title { overflow-wrap:anywhere; font-size:16px; line-height:1.25; font-weight:650; color:var(--primary-text-color); }
         .meta { margin-top:4px; font-size:13px; color:var(--secondary-text-color); }
         .status { white-space:nowrap; padding:4px 8px; border-radius:999px; font-size:11px; font-weight:700; background:var(--secondary-background-color); }
         .status.available { background:rgba(67,160,71,.18); color:var(--success-color, #43a047); }
         .status.partial { background:rgba(251,140,0,.18); color:var(--warning-color, #fb8c00); }
         .status.processing, .status.requested { background:rgba(3,169,244,.18); color:var(--info-color, #039be5); }
-        .overview { margin-top:8px; color:var(--secondary-text-color); font-size:13px; line-height:1.4; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+        .synopsis { margin-top:8px; color:var(--secondary-text-color); font-size:13px; }
+        .synopsis summary { cursor:pointer; padding:4px 0; }
+        .synopsis p { margin:5px 0; line-height:1.5; overflow-wrap:anywhere; }
+        .filters { display:flex; flex-wrap:wrap; gap:6px; padding:0 18px 14px; }
+        .filter { border-radius:999px; padding:7px 12px; font-size:13px;
+          color:var(--primary-text-color); background:var(--secondary-background-color); }
+        .filter[aria-pressed="true"] { background:var(--primary-color); color:var(--text-primary-color,white); }
         .actions { margin-top:auto; padding-top:10px; }
         .request { padding:8px 11px; font-size:13px; }
         .loading { min-height:110px; display:flex; align-items:center; justify-content:center; gap:10px; color:var(--secondary-text-color); }
         .spinner { width:18px; height:18px; border:2px solid var(--divider-color); border-top-color:var(--primary-color); border-radius:50%; animation:spin .8s linear infinite; }
         @keyframes spin { to { transform:rotate(360deg); } }
-        @media (max-width:520px) {
+        @container (max-width:520px) {
           .header { padding:15px 14px 9px; }
           .search-row { padding:0 14px 14px; }
           .result { padding:13px 14px; gap:11px; }
-          .overview { -webkit-line-clamp:2; }
-          .status { display:none; }
+          .topline { flex-direction:column; gap:6px; }
         }
       </style>
       <ha-card>
@@ -511,6 +536,7 @@ class SeerrSearchCard extends HTMLElement {
               placeholder="Movie or TV title…"
               value="${this._escape(this._query)}"
               autocomplete="off"
+              aria-label="Movie or TV title"
               role="combobox"
               aria-autocomplete="list"
               aria-controls="suggestions"
@@ -521,6 +547,7 @@ class SeerrSearchCard extends HTMLElement {
           <button id="searchButton" ${this._loading ? "disabled" : ""}>Search</button>
         </div>
         <div id="errorBox" ${this._error ? "" : "hidden"}>${this._escape(this._error)}</div>
+        ${this._filtersHtml()}
         <div class="results">${content}</div>
       </ha-card>`;
 
@@ -559,6 +586,14 @@ class SeerrSearchCard extends HTMLElement {
     });
 
     this._renderSuggestions();
+
+    this.shadowRoot.querySelectorAll(".filter").forEach((button) => {
+      button.addEventListener("click", () => {
+        this._filter = button.dataset.filter;
+        this._render();
+        this.shadowRoot.querySelector('.filter[aria-pressed="true"]')?.focus();
+      });
+    });
 
     this.shadowRoot.querySelectorAll("button.request").forEach((button) => {
       button.addEventListener("click", () => {
