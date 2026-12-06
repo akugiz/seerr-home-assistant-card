@@ -37,7 +37,7 @@ def _safe_media_result(item: dict[str, Any]) -> dict[str, Any] | None:
 
     media_info = item.get("mediaInfo") or {}
     requests = media_info.get("requests") or []
-    latest_request = requests[-1] if requests else {}
+    latest_request = next((r for r in reversed(requests) if not r.get("is4k")), {})
 
     title = item.get("title") if media_type == "movie" else item.get("name")
     date = item.get("releaseDate") if media_type == "movie" else item.get("firstAirDate")
@@ -51,6 +51,8 @@ def _safe_media_result(item: dict[str, Any]) -> dict[str, Any] | None:
         "poster_path": item.get("posterPath"),
         "backdrop_path": item.get("backdropPath"),
         "vote_average": item.get("voteAverage"),
+        "media_status_4k": media_info.get("status4k"),
+        "request_status_4k": next((r.get("status") for r in reversed(requests) if r.get("is4k")), None),
         "media_status": media_info.get("status"),
         "request_status": latest_request.get("status"),
     }
@@ -143,11 +145,35 @@ async def websocket_search(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "seerr_card/request_options",
+        vol.Required("media_type"): vol.In(["movie", "tv"]),
+        vol.Required("media_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Optional("is_4k", default=False): cv.boolean,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_request_options(hass, connection, msg) -> None:
+    """Load choices for one request."""
+    try:
+        options = await _client(hass).request_options(
+            msg["media_type"], msg["media_id"], msg["is_4k"]
+        )
+        connection.send_result(msg["id"], options)
+    except SeerrApiError as err:
+        connection.send_error(msg["id"], "seerr_options_failed", str(err))
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "seerr_card/request",
         vol.Required("media_type"): vol.In(["movie", "tv"]),
         vol.Required("media_id"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Optional("server_id"): vol.All(int, vol.Range(min=0)),
+        vol.Optional("profile_id"): vol.All(int, vol.Range(min=0)),
+        vol.Optional("root_folder"): vol.All(str, vol.Length(min=1)),
         vol.Optional("seasons", default="all"): vol.Any(
-            vol.In(["all"]), [vol.All(vol.Coerce(int), vol.Range(min=0))]
+            vol.In(["all"]), vol.All([vol.All(vol.Coerce(int), vol.Range(min=0))], vol.Length(min=1))
         ),
         vol.Optional("is_4k", default=False): cv.boolean,
     }
@@ -165,6 +191,9 @@ async def websocket_request(
             msg["media_type"],
             msg["media_id"],
             seasons=msg["seasons"],
+            server_id=msg.get("server_id"),
+            profile_id=msg.get("profile_id"),
+            root_folder=msg.get("root_folder"),
             is_4k=msg["is_4k"],
         )
         connection.send_result(
@@ -172,7 +201,7 @@ async def websocket_request(
             {
                 "id": data.get("id"),
                 "status": data.get("status"),
-                "media_status": (data.get("media") or {}).get("status"),
+                "media_status": (data.get("media") or {}).get("status4k" if msg["is_4k"] else "status"),
             },
         )
     except SeerrApiError as err:
@@ -189,6 +218,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     )
 
     websocket_api.async_register_command(hass, websocket_search)
+    websocket_api.async_register_command(hass, websocket_request_options)
     websocket_api.async_register_command(hass, websocket_request)
     await _async_register_card_resource(hass)
     return True
