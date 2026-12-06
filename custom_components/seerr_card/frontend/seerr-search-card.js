@@ -1,4 +1,4 @@
-/* Seerr Search Card v0.7.0 */
+/* Seerr Search Card v0.8.0 */
 class SeerrSearchCard extends HTMLElement {
   constructor() {
     super();
@@ -61,7 +61,11 @@ class SeerrSearchCard extends HTMLElement {
     };
   }
 
-  static getConfigForm() {
+  static getConfigElement() {
+    return document.createElement("seerr-search-card-editor");
+  }
+
+  static editorForm() {
     return {
       schema: [
         { name: "title", selector: { text: {} } },
@@ -285,6 +289,10 @@ class SeerrSearchCard extends HTMLElement {
         ${select("folder", "Root folder", options.folders.map(path =>
           `<option value="${this._escape(path)}">${this._escape(path)}</option>`))}
         ${options.warning ? `<small>${this._escape(options.warning)}</small>` : ""}`;
+      const preferredProfile = options.profiles.find(p => p.name === this._config[item.media_type + "_quality_profile"]);
+      if (preferredProfile) choices.querySelector('[name="profile"]').value = String(preferredProfile.id);
+      const preferredFolder = this._config[item.media_type + "_root_folder"];
+      if (options.folders.includes(preferredFolder)) choices.querySelector('[name="folder"]').value = preferredFolder;
       const seasons = [...choices.querySelectorAll('[name="season"]')];
       const all = choices.querySelector('[name="all"]');
       const selected = () => seasons.filter(box => box.checked).map(box => Number(box.value));
@@ -808,6 +816,111 @@ class SeerrSearchCard extends HTMLElement {
       });
     });
   }
+}
+
+class SeerrSearchCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>
+      fieldset { margin:16px 0; border:1px solid var(--divider-color); border-radius:8px; }
+      label { display:grid; gap:4px; margin:8px 0; }
+      select { padding:8px; width:100%; font:inherit; color:var(--primary-text-color);
+        background:var(--card-background-color); }
+    </style><ha-form></ha-form><div class="defaults"></div>`;
+    this.form = root.querySelector("ha-form");
+    const {schema, computeLabel} = SeerrSearchCard.editorForm();
+    this.form.schema = schema;
+    this.form.computeLabel = computeLabel;
+    this.form.addEventListener("value-changed", event => {
+      event.stopPropagation();
+      this._save({ ...this._config, ...event.detail.value });
+    });
+    this._groups = {};
+    for (const [type, title] of [["movie", "Movie defaults (Radarr)"], ["tv", "TV defaults (Sonarr)"]]) {
+      const group = document.createElement("fieldset");
+      group.innerHTML = `<legend>${title}</legend><label>Quality profile<select name="quality_profile"></select></label>
+        <label>Root folder<select name="root_folder"></select></label><small role="status"></small>`;
+      root.querySelector(".defaults").append(group);
+      this._groups[type] = group;
+      group.onchange = event => {
+        const key = type + "_" + event.target.name;
+        const config = { ...this._config };
+        if (event.target.value) config[key] = event.target.value;
+        else delete config[key];
+        this._save(config);
+      };
+    }
+  }
+
+  _save(config) {
+    this.setConfig(config);
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  set hass(value) {
+    this.form.hass = value;
+    this._hass = value;
+    this._sync();
+  }
+
+  setConfig(config) {
+    this._config = config;
+    this.form.data = config;
+    this._sync();
+    for (const type of Object.keys(this._groups)) this._draw(type);
+  }
+
+  _sync() {
+    if (!this._hass || !this._config) return;
+    const mode = Boolean(this._config.is_4k);
+    if (this._mode === mode) return;
+    this._mode = mode;
+    this._choices = {};
+    for (const type of Object.keys(this._groups)) this._load(type, this._choices, mode);
+  }
+
+  async _load(type, choices, mode) {
+    this._draw(type);
+    try {
+      const response = await this._hass.connection.sendMessagePromise({
+        type: "seerr_card/request_options", media_type: type, is_4k: mode,
+      });
+      choices[type] = response?.result ?? response;
+    } catch {
+      choices[type] = { warning: "Could not load choices from Seerr." };
+    }
+    if (choices === this._choices) this._draw(type);
+  }
+
+  _draw(type) {
+    const group = this._groups[type];
+    const choices = this._choices?.[type];
+    const status = group.querySelector("small");
+    status.textContent = choices ? choices.warning || "" : "Loading choices…";
+    if (choices?.warning) {
+      const retry = document.createElement("button");
+      retry.textContent = "Retry";
+      retry.onclick = () => {
+        delete this._choices[type];
+        this._load(type, this._choices, this._mode);
+      };
+      status.append(" ", retry);
+    }
+    for (const field of group.querySelectorAll("select")) {
+      const saved = this._config[type + "_" + field.name] || "";
+      const values = field.name === "root_folder" ? choices?.folders : choices?.profiles?.map(p => p.name);
+      field.replaceChildren(new Option("Seerr default", ""));
+      for (const value of values || []) field.add(new Option(value, value));
+      if (saved && !values?.includes(saved)) field.add(new Option(saved + " (saved)", saved));
+      field.value = saved;
+      field.disabled = !choices;
+    }
+  }
+}
+
+if (!customElements.get("seerr-search-card-editor")) {
+  customElements.define("seerr-search-card-editor", SeerrSearchCardEditor);
 }
 
 if (!customElements.get("seerr-search-card")) {

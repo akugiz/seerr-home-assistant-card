@@ -49,6 +49,8 @@ The integration uses the server API key with that account’s Seerr permissions 
 
 ## Card configuration
 
+Under **Movie defaults (Radarr)** and **TV defaults (Sonarr)**, select a quality profile and root folder for this card. Each request opens with those selections and lets you change them before sending. A blank selection or an unavailable profile or folder falls back to **Seerr default**. Manual YAML keys are `movie_quality_profile`, `movie_root_folder`, `tv_quality_profile`, and `tv_root_folder`. Use the profile name and exact folder path.
+
 The visual editor covers the normal options. Manual YAML is also supported:
 
 ```yaml
@@ -76,7 +78,7 @@ Keep this key private because it may have administrator-level access to Seerr.
 
 - Select **Choose seasons** on a TV result or **Request movie** on a movie result. Review your choices and press **Send request**.
 - `is_4k: true` requires a correctly configured default 4K Radarr/Sonarr service in Seerr.
-- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.7.0` as a JavaScript module themselves.
+- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.8.0` as a JavaScript module themselves.
 
 ## Updating
 
