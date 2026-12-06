@@ -1,4 +1,4 @@
-/* Seerr Search Card v0.4.0 */
+/* Seerr Search Card v0.6.0 */
 class SeerrSearchCard extends HTMLElement {
   constructor() {
     super();
@@ -12,6 +12,7 @@ class SeerrSearchCard extends HTMLElement {
     this._initialized = false;
     this._filter = "all";
     this._searchRequest = 0;
+    this._popular = {};
     this._pending = new Set();
     this._suggestions = [];
     this._suggestionsLoading = false;
@@ -34,6 +35,7 @@ class SeerrSearchCard extends HTMLElement {
       show_rating: true,
       poster_width: 92,
       live_suggestions: true,
+      show_popular: true,
       ...config,
     };
     this._render();
@@ -48,7 +50,7 @@ class SeerrSearchCard extends HTMLElement {
   }
 
   getCardSize() {
-    return Math.max(3, Math.ceil(this._results.length * 2.2) + 2);
+    return Math.max(3, Math.ceil(this._results.length * 2.2) + 2) + (this._config.show_popular ? 6 : 0);
   }
 
   getGridOptions() {
@@ -71,6 +73,7 @@ class SeerrSearchCard extends HTMLElement {
           name: "poster_width",
           selector: { number: { min: 60, max: 150, step: 2, mode: "slider", unit_of_measurement: "px" } },
         },
+        { name: "show_popular", selector: { boolean: {} } },
         { name: "live_suggestions", selector: { boolean: {} } },
         { name: "show_overview", selector: { boolean: {} } },
         { name: "show_rating", selector: { boolean: {} } },
@@ -80,6 +83,7 @@ class SeerrSearchCard extends HTMLElement {
         title: "Card title",
         max_results: "Maximum search results",
         poster_width: "Poster width",
+        show_popular: "Show popular movies and TV shows",
         live_suggestions: "Show suggestions while typing",
         show_overview: "Show description",
         show_rating: "Show rating",
@@ -93,6 +97,7 @@ class SeerrSearchCard extends HTMLElement {
       title: "Search movies & TV",
       max_results: 12,
       live_suggestions: true,
+      show_popular: true,
       show_overview: true,
       show_rating: true,
     };
@@ -176,7 +181,10 @@ class SeerrSearchCard extends HTMLElement {
   }
 
   _selectSuggestion(index) {
-    const item = this._suggestions[index];
+    this._selectTitle(this._suggestions[index]);
+  }
+
+  _selectTitle(item) {
     if (!item) return;
 
     clearTimeout(this._suggestionTimer);
@@ -489,6 +497,52 @@ class SeerrSearchCard extends HTMLElement {
       </article>`;
   }
 
+  async _loadPopular(type) {
+    if (!this._hass || this._popular[type]) return;
+    this._popular[type] = { loading: true };
+    try {
+      const data = await this._callWS({ type: "seerr_card/popular", media_type: type });
+      this._popular[type] = { items: data.results };
+    } catch (error) {
+      this._popular[type] = { error: this._errorMessage(error, "Could not load titles.") };
+    }
+    this._renderPopular(type);
+  }
+
+  _renderPopular(type) {
+    const row = this.shadowRoot.querySelector(`[data-shelf="${type}"]`);
+    if (!row) return;
+    const feed = this._popular[type];
+    if (!feed || feed.loading) {
+      row.textContent = "Loading…";
+      this._loadPopular(type);
+    } else if (feed.error) {
+      row.innerHTML = `<span>${this._escape(feed.error)}</span><button type="button">Retry</button>`;
+      row.querySelector("button").onclick = () => {
+        delete this._popular[type];
+        this._renderPopular(type);
+      };
+    } else if (!feed.items.length) {
+      row.textContent = "No titles found.";
+    } else {
+      row.innerHTML = feed.items.map((item, index) => {
+        const poster = this._poster(item);
+        return `<button class="pick" type="button" data-index="${index}" title="${this._escape(item.title)}">
+          <span class="cover">${poster ? `<img loading="lazy" src="${this._escape(poster)}" alt="">` : "🎬"}</span>
+          <span class="caption">${this._escape(item.title)}</span></button>`;
+      }).join("");
+      row.querySelectorAll(".pick").forEach(button => {
+        button.onclick = () => {
+          this._selectTitle(feed.items[Number(button.dataset.index)]);
+          const result = this.shadowRoot.querySelector(".result");
+          result.tabIndex = -1;
+          result.focus({ preventScroll: true });
+          result.scrollIntoView({ block: "nearest" });
+        };
+      });
+    }
+  }
+
   _filtersHtml() {
     if (!this._results.length) return "";
     const filters = [["all", "All"], ["movie", "Movies"], ["tv", "TV shows"]];
@@ -514,6 +568,16 @@ class SeerrSearchCard extends HTMLElement {
         :host { display:block; container-type:inline-size; }
         ha-card { overflow:hidden; }
         .header { padding:18px 18px 10px; font-size:20px; font-weight:600; }
+        .popular { padding:0 18px 14px; }
+        .popular h3 { margin:12px 0 8px; font-size:16px; }
+        .shelf { display:flex; gap:9px; overflow-x:auto; padding:2px 2px 6px; align-items:start; }
+        .shelf .pick { flex:0 0 84px; background:transparent; color:var(--primary-text-color);
+          padding:0; text-align:start; font-size:12px; }
+        .cover { display:grid; place-items:center; aspect-ratio:2/3; overflow:hidden;
+          border-radius:8px; background:var(--secondary-background-color); }
+        .cover img { width:100%; height:100%; object-fit:cover; }
+        .caption { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+          overflow:hidden; overflow-wrap:anywhere; margin-top:5px; }
         .search-row { display:flex; align-items:flex-start; gap:8px; padding:0 18px 16px; }
         .search-wrap { flex:1; min-width:0; }
         input {
@@ -633,6 +697,10 @@ class SeerrSearchCard extends HTMLElement {
         <div id="errorBox" ${this._error ? "" : "hidden"}>${this._escape(this._error)}</div>
         ${this._filtersHtml()}
         <div class="results">${content}</div>
+        ${this._config.show_popular ? `<div class="popular">
+          <h3>Popular movies</h3><div class="shelf" data-shelf="movie"></div>
+          <h3>Popular TV shows</h3><div class="shelf" data-shelf="tv"></div>
+        </div>` : ""}
       </ha-card>`;
 
     const input = this.shadowRoot.querySelector("#searchInput");
@@ -670,6 +738,8 @@ class SeerrSearchCard extends HTMLElement {
     });
 
     this._renderSuggestions();
+    this._renderPopular("movie");
+    this._renderPopular("tv");
 
     this.shadowRoot.querySelectorAll(".filter").forEach((button) => {
       button.addEventListener("click", () => {
