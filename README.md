@@ -7,7 +7,8 @@ Search for movies and TV shows in Seerr directly from a Home Assistant dashboard
 
 ## Features
 
-- Search movies and TV shows.
+- Filter search results by Movies or TV shows. Counts reflect the current result set.
+- Expand Overview to read a full synopsis, including on narrow dashboards.
 - Show live movie and TV suggestions while typing.
 - Display posters, year, rating, overview and request status.
 - Request movies or all seasons of a TV show.
@@ -64,7 +65,7 @@ Keep this key private because it may have administrator-level access to Seerr.
 
 - TV requests currently request **all seasons**.
 - `is_4k: true` requires a correctly configured default 4K Radarr/Sonarr service in Seerr.
-- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.2.2` as a JavaScript module themselves.
+- Automatic card resource registration works with the normal Home Assistant Lovelace storage mode. Users who run Lovelace resources entirely from YAML must add `/seerr_card/seerr-search-card.js?v=0.3.0` as a JavaScript module themselves.
 
 ## Updating
 
