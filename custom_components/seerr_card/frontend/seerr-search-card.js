@@ -1,4 +1,4 @@
-/* Seerr Search Card v0.3.0 */
+/* Seerr Search Card v0.4.0 */
 class SeerrSearchCard extends HTMLElement {
   constructor() {
     super();
@@ -238,7 +238,76 @@ class SeerrSearchCard extends HTMLElement {
     }
   }
 
-  async _request(item, button) {
+  async _openRequest(item) {
+    if (this.shadowRoot.querySelector("dialog")) return;
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-labelledby", "requestTitle");
+    dialog.innerHTML = `
+      <h2 id="requestTitle">Request ${this._escape(item.title)}</h2>
+      <form><div class="choices" aria-live="polite">Loading options…</div>
+        <div class="dialog-actions">
+          <button type="button" class="cancel">Cancel</button>
+          <button type="submit" disabled>Send request</button>
+        </div>
+      </form>`;
+    this.shadowRoot.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.querySelector(".cancel").onclick = () => dialog.close();
+    dialog.showModal();
+    const choices = dialog.querySelector(".choices");
+    const submit = dialog.querySelector('[type="submit"]');
+    const isTv = item.media_type === "tv";
+    try {
+      const options = await this._callWS({
+        type: "seerr_card/request_options", media_type: item.media_type,
+        media_id: item.id, is_4k: Boolean(this._config.is_4k),
+      });
+      if (!dialog.open || !dialog.isConnected) return;
+      const seasonChoices = options.seasons.map(number =>
+        `<label><input type="checkbox" name="season" value="${Number(number)}"> Season ${Number(number)}</label>`
+      ).join("");
+      const select = (name, label, rows) => `<label>${label}<select name="${name}">
+        <option value="">Seerr default</option>${rows.join("")}</select></label>`;
+      choices.innerHTML = `
+        ${isTv ? `<fieldset><legend>Seasons</legend>${seasonChoices
+          ? `<label><input type="checkbox" name="all"> All requestable seasons</label>${seasonChoices}`
+          : "No seasons available to request."}</fieldset>` : ""}
+        ${select("profile", "Quality profile", options.profiles.map(p =>
+          `<option value="${Number(p.id)}">${this._escape(p.name)}</option>`))}
+        ${select("folder", "Root folder", options.folders.map(path =>
+          `<option value="${this._escape(path)}">${this._escape(path)}</option>`))}
+        ${options.warning ? `<small>${this._escape(options.warning)}</small>` : ""}`;
+      const seasons = [...choices.querySelectorAll('[name="season"]')];
+      const all = choices.querySelector('[name="all"]');
+      const selected = () => seasons.filter(box => box.checked).map(box => Number(box.value));
+      submit.disabled = isTv;
+      choices.onchange = event => {
+        if (all) {
+          if (event.target === all) seasons.forEach(box => { box.checked = all.checked; });
+          const count = selected().length;
+          all.checked = count === seasons.length;
+          all.indeterminate = count > 0 && count < seasons.length;
+        }
+        submit.disabled = isTv && !selected().length;
+      };
+      dialog.querySelector("form").onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        const profile = choices.querySelector('[name="profile"]').value;
+        const folder = choices.querySelector('[name="folder"]').value;
+        const overrides = {};
+        if (isTv) overrides.seasons = selected();
+        if (profile !== "") overrides.profile_id = Number(profile);
+        if (folder) overrides.root_folder = folder;
+        if ((profile !== "" || folder) && options.server_id != null) overrides.server_id = options.server_id;
+        await this._request(item, submit, overrides);
+      };
+    } catch (error) {
+      choices.textContent = this._errorMessage(error, "Could not load request options.");
+    }
+  }
+
+  async _request(item, button, overrides) {
     const key = item.media_type + ":" + item.id;
     if (!this._canRequest(item) || this._pending.has(key)) return;
     this._pending.add(key);
@@ -248,17 +317,17 @@ class SeerrSearchCard extends HTMLElement {
     this._error = "";
 
     try {
-      await this._callWS({
+      const response = await this._callWS({
         type: "seerr_card/request",
         media_type: item.media_type,
         media_id: item.id,
-        seasons: "all",
+        ...overrides,
         is_4k: Boolean(this._config.is_4k),
       });
       for (const result of this._results) {
         if (result.id === item.id && result.media_type === item.media_type) {
-          result.media_status = 2;
-          result.request_status = 2;
+          result[this._config.is_4k ? "media_status_4k" : "media_status"] = response?.media_status ?? 2;
+          result[this._config.is_4k ? "request_status_4k" : "request_status"] = response?.status ?? 1;
         }
       }
     } catch (error) {
@@ -279,8 +348,8 @@ class SeerrSearchCard extends HTMLElement {
   }
 
   _status(item) {
-    const mediaStatus = Number(item.media_status || 0);
-    const requestStatus = Number(item.request_status || 0);
+    const mediaStatus = Number((this._config.is_4k ? item.media_status_4k : item.media_status) || 0);
+    const requestStatus = Number((this._config.is_4k ? item.request_status_4k : item.request_status) || 0);
 
     if (mediaStatus === 5) return { text: "Available", kind: "available" };
     if (mediaStatus === 4) return { text: "Partially available", kind: "partial" };
@@ -292,8 +361,9 @@ class SeerrSearchCard extends HTMLElement {
   }
 
   _canRequest(item) {
-    const mediaStatus = Number(item.media_status || 0);
-    const requestStatus = Number(item.request_status || 0);
+    const mediaStatus = Number((this._config.is_4k ? item.media_status_4k : item.media_status) || 0);
+    const requestStatus = Number((this._config.is_4k ? item.request_status_4k : item.request_status) || 0);
+    if (item.media_type === "tv") return mediaStatus !== 5;
     return ![2, 3, 4, 5].includes(mediaStatus) && ![1, 2].includes(requestStatus);
   }
 
@@ -412,7 +482,7 @@ class SeerrSearchCard extends HTMLElement {
             : ""}
           ${canRequest ? `<div class="actions">
             <button class="request" data-index="${index}" ${pending ? "disabled" : ""}>
-              ${pending ? "Requesting…" : item.media_type === "tv" ? "Request all seasons" : "Request movie"}
+              ${pending ? "Requesting…" : item.media_type === "tv" ? "Choose seasons" : "Request movie"}
             </button>
           </div>` : ""}
         </div>
@@ -459,6 +529,20 @@ class SeerrSearchCard extends HTMLElement {
           background:var(--primary-color);
         }
         button:disabled { cursor:default; opacity:.62; }
+        dialog { box-sizing:border-box; width:min(390px,92vw); max-height:85vh; overflow:auto;
+          padding:20px; border:1px solid var(--divider-color); border-radius:16px;
+          color:var(--primary-text-color); background:var(--card-background-color,#fff); }
+        dialog::backdrop { background:rgba(0,0,0,.55); }
+        dialog h2 { font-size:19px; margin:0 0 16px; }
+        .choices { display:grid; gap:14px; }
+        .choices fieldset { margin:0; border:1px solid var(--divider-color); border-radius:8px;
+          max-height:30vh; overflow:auto; }
+        .choices fieldset label { display:block; padding:5px 0; }
+        .choices input { width:auto; accent-color:var(--primary-color); }
+        .choices select { display:block; margin-top:4px; padding:8px; width:100%;
+          font:inherit; background:var(--card-background-color); color:var(--primary-text-color); }
+        .dialog-actions { margin-top:18px; display:flex; justify-content:flex-end; gap:8px; }
+        .cancel { background:var(--secondary-background-color); color:var(--primary-text-color); }
         .suggestions {
           margin-top:6px; overflow:hidden; max-height:390px; overflow-y:auto;
           border:1px solid var(--divider-color); border-radius:12px;
@@ -598,7 +682,7 @@ class SeerrSearchCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("button.request").forEach((button) => {
       button.addEventListener("click", () => {
         const item = this._results[Number(button.dataset.index)];
-        if (item) this._request(item, button);
+        if (item) this._openRequest(item);
       });
     });
   }

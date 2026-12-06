@@ -106,6 +106,42 @@ class SeerrClient:
             raise SeerrApiError("Seerr returned an invalid search response")
         return data
 
+    async def request_options(self, media_type: str, media_id: int, is_4k: bool) -> dict:
+        """List requestable regular seasons and choices on the default service."""
+        options = {"seasons": [], "profiles": [], "folders": [], "server_id": None}
+        if media_type == "tv":
+            show = await self.request("GET", f"/tv/{media_id}")
+            info = show.get("mediaInfo") or {}
+            status_key = "status4k" if is_4k else "status"
+            blocked = {
+                season["seasonNumber"] for season in info.get("seasons", [])
+                if season.get(status_key) in (2, 3, 4, 5)
+            }
+            for request in info.get("requests", []):
+                if bool(request.get("is4k")) == is_4k and request.get("status") in (1, 2):
+                    blocked.update(s["seasonNumber"] for s in request.get("seasons", []))
+            options["seasons"] = sorted(
+                season["seasonNumber"] for season in show.get("seasons", [])
+                if season["seasonNumber"] > 0 and season.get("episodeCount") != 0
+                and season["seasonNumber"] not in blocked
+            )
+
+        service = "sonarr" if media_type == "tv" else "radarr"
+        try:
+            servers = await self.request("GET", f"/service/{service}")
+            server = next((s for s in servers if s.get("isDefault")
+                           and bool(s.get("is4k")) == is_4k), None)
+            if server is not None:
+                details = await self.request("GET", f"/service/{service}/{server['id']}")
+                options["profiles"] = [
+                    {"id": p["id"], "name": p["name"]} for p in details["profiles"]
+                ]
+                options["folders"] = [f["path"] for f in details["rootFolders"]]
+                options["server_id"] = server["id"]
+        except SeerrApiError:
+            options["warning"] = "Could not load profiles and folders. You can use Seerr defaults."
+        return options
+
     async def create_request(
         self,
         media_type: str,
@@ -113,6 +149,9 @@ class SeerrClient:
         *,
         seasons: str | list[int] | None = None,
         is_4k: bool = False,
+        server_id: int | None = None,
+        profile_id: int | None = None,
+        root_folder: str | None = None,
     ) -> dict[str, Any]:
         """Create a movie or TV request."""
         payload: dict[str, Any] = {
@@ -122,6 +161,13 @@ class SeerrClient:
         }
         if media_type == "tv":
             payload["seasons"] = seasons if seasons is not None else "all"
+
+        if server_id is not None:
+            payload["serverId"] = server_id
+        if profile_id is not None:
+            payload["profileId"] = profile_id
+        if root_folder is not None:
+            payload["rootFolder"] = root_folder
 
         data = await self.request("POST", "/request", json=payload)
         if not isinstance(data, dict):
