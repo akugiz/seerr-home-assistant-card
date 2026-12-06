@@ -13,6 +13,10 @@ class SeerrApiError(Exception):
     """Raised when Seerr returns an error or cannot be reached."""
 
 
+class SeerrUserError(SeerrApiError):
+    """The configured user could not be verified."""
+
+
 class SeerrClient:
     """Communicate with one Seerr server."""
 
@@ -22,6 +26,7 @@ class SeerrClient:
         base_url: str,
         api_key: str,
         verify_ssl: bool = True,
+        user_id: int | None = None,
     ) -> None:
         cleaned_url = base_url.strip().rstrip("/")
         if cleaned_url.endswith("/api/v1"):
@@ -35,6 +40,9 @@ class SeerrClient:
             "Content-Type": "application/json",
             "X-Api-Key": api_key.strip(),
         }
+        self._user_id = user_id
+        if user_id is not None:
+            self._headers["X-API-User"] = str(user_id)
         self._ssl = None if verify_ssl else False
 
     async def _decode_response(self, response: ClientResponse) -> Any:
@@ -89,6 +97,8 @@ class SeerrClient:
         data = await self.request("GET", "/auth/me")
         if not isinstance(data, dict):
             raise SeerrApiError("Seerr returned an invalid user response")
+        if self._user_id is not None and data.get("id") != self._user_id:
+            raise SeerrUserError("Seerr did not return the configured user")
         return data
 
     async def search(self, query: str, page: int = 1) -> dict[str, Any]:

@@ -8,17 +8,32 @@
         "data": {
           "url": "Seerr URL",
           "api_key": "API key",
-          "verify_ssl": "Verify SSL certificate"
+          "verify_ssl": "Verify SSL certificate",
+          "seerr_user_id": "Seerr user ID (optional)"
+        },
+        "data_description": {
+          "seerr_user_id": "Open the user in Seerr → Users and copy the number from /users/7 (for example, 7). Leave blank to use the API key’s default account."
+        }
+      },
+      "reconfigure": {
+        "title": "Seerr request account",
+        "data": {
+          "seerr_user_id": "Seerr user ID (optional)"
+        },
+        "data_description": {
+          "seerr_user_id": "Open the user in Seerr → Users and copy the number from /users/7 (for example, 7). Leave blank to use the API key’s default account."
         }
       }
     },
     "error": {
       "cannot_connect": "Could not connect to Seerr. Check the address and network access.",
-      "invalid_auth": "The API key was rejected by Seerr.",
-      "unknown": "Unexpected error while connecting to Seerr."
+      "invalid_auth": "Seerr rejected the API key or selected user. Check the key and user ID.",
+      "unknown": "Unexpected error while connecting to Seerr.",
+      "invalid_user": "Enter the numeric ID of an existing Seerr user."
     },
     "abort": {
-      "already_configured": "This Seerr server is already configured."
+      "already_configured": "This Seerr server is already configured.",
+      "reconfigure_successful": "Seerr request account updated."
     }
   }
 }
